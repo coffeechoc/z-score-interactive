@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>Z-score Interactive</title>
+
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1f1f1f;
+      --muted: #6b6b6b;
+      --panel: #f7f7f5;
+      --border: #e1e1df;
+      --accent: #d33;
+      --curve: #242424;
+      --axis: #aaa;
+      --mean-line: #666;
+      --slider-track: #d8d8d6;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #191919;
+        --text: #ededed;
+        --muted: #a5a5a5;
+        --panel: #242424;
+        --border: #3a3a3a;
+        --accent: #ff6b6b;
+        --curve: #ededed;
+        --axis: #666;
+        --mean-line: #aaa;
+        --slider-track: #444;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "iA Writer Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      line-height: 1.55;
+    }
+
+    .container {
+      max-width: 850px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin: 0 0 12px;
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      color: var(--muted);
+      margin: 0 0 16px;
+    }
+
+    .formula {
+      display: inline-block;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 90px 1fr 70px;
+      gap: 12px;
+      align-items: center;
+      margin: 24px 0 18px;
+    }
+
+    label {
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .value {
+      text-align: right;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .result {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 16px;
+      border-radius: 10px;
+      margin: 20px 0;
+      font-size: 0.95rem;
+    }
+
+    .result strong {
+      color: var(--text);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 320px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 20px;
+      }
+
+      .controls {
+        grid-template-columns: 70px 1fr 50px;
+      }
+
+      h1 {
+        font-size: 1.25rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <h1>Standardising a Normal Variable</h1>
+
+    <p>
+      Use the sliders to see how a raw value is converted into a z-score.
+    </p>
+
+    <p>
+      <span class="formula">z = (x - μ) / σ</span>
+    </p>
+
+    <div class="controls">
+      <label for="xSlider">x</label>
+      <input id="xSlider" type="range" min="0" max="100" step="1" value="80">
+      <span class="value" id="xValue">80</span>
+
+      <label for="muSlider">μ</label>
+      <input id="muSlider" type="range" min="0" max="100" step="1" value="70">
+      <span class="value" id="muValue">70</span>
+
+      <label for="sigmaSlider">σ</label>
+      <input id="sigmaSlider" type="range" min="1" max="30" step="1" value="10">
+      <span class="value" id="sigmaValue">10</span>
+    </div>
+
+    <div class="result" id="result"></div>
+
+    <canvas id="normalCanvas" width="850" height="320"></canvas>
+  </main>
+
+  <script>
+    const xSlider = document.getElementById("xSlider");
+    const muSlider = document.getElementById("muSlider");
+    const sigmaSlider = document.getElementById("sigmaSlider");
+
+    const xValue = document.getElementById("xValue");
+    const muValue = document.getElementById("muValue");
+    const sigmaValue = document.getElementById("sigmaValue");
+    const result = document.getElementById("result");
+
+    const canvas = document.getElementById("normalCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function getThemeColor(variableName) {
+      return getComputedStyle(document.documentElement)
+        .getPropertyValue(variableName)
+        .trim();
+    }
+
+    function normalPDF(x, mu, sigma) {
+      return (1 / (sigma * Math.sqrt(2 * Math.PI))) *
+        Math.exp(-0.5 * Math.pow((x - mu) / sigma, 2));
+    }
+
+    function mapX(value, minX, maxX) {
+      return ((value - minX) / (maxX - minX)) * canvas.width;
+    }
+
+    function mapY(value, maxY) {
+      const padding = 34;
+      return canvas.height - padding - (value / maxY) * (canvas.height - 2 * padding);
+    }
+
+    function drawNormalCurve(x, mu, sigma, z) {
+      const bg = getThemeColor("--bg");
+      const text = getThemeColor("--text");
+      const muted = getThemeColor("--muted");
+      const accent = getThemeColor("--accent");
+      const curve = getThemeColor("--curve");
+      const axis = getThemeColor("--axis");
+      const meanLine = getThemeColor("--mean-line");
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const minX = mu - 4 * sigma;
+      const maxX = mu + 4 * sigma;
+      const maxY = normalPDF(mu, mu, sigma);
+
+      // Axis
+      ctx.strokeStyle = axis;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height - 34);
+      ctx.lineTo(canvas.width, canvas.height - 34);
+      ctx.stroke();
+
+      // Normal curve
+      ctx.strokeStyle = curve;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      for (let px = 0; px <= canvas.width; px++) {
+        const rawX = minX + (px / canvas.width) * (maxX - minX);
+        const y = normalPDF(rawX, mu, sigma);
+        const py = mapY(y, maxY);
+
+        if (px === 0) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+
+      ctx.stroke();
+
+      // Mean line
+      const meanCanvasX = mapX(mu, minX, maxX);
+
+      ctx.strokeStyle = meanLine;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(meanCanvasX, 24);
+      ctx.lineTo(meanCanvasX, canvas.height - 34);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = muted;
+      ctx.font = "15px 'iA Writer Mono', 'SFMono-Regular', Consolas, monospace";
+      ctx.fillText("μ", meanCanvasX - 5, canvas.height - 12);
+
+      // x marker
+      const xCanvas = mapX(x, minX, maxX);
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(xCanvas, 24);
+      ctx.lineTo(xCanvas, canvas.height - 34);
+      ctx.stroke();
+
+      ctx.fillStyle = accent;
+      ctx.fillText("x", xCanvas - 5, canvas.height - 12);
+
+      // z-score label
+      ctx.fillStyle = text;
+      ctx.font = "16px 'iA Writer Mono', 'SFMono-Regular', Consolas, monospace";
+      ctx.fillText(`z = ${z.toFixed(2)}`, 20, 32);
+    }
+
+    function update() {
+      const x = Number(xSlider.value);
+      const mu = Number(muSlider.value);
+      const sigma = Number(sigmaSlider.value);
+
+      const z = (x - mu) / sigma;
+
+      xValue.textContent = x;
+      muValue.textContent = mu;
+      sigmaValue.textContent = sigma;
+
+      result.innerHTML = `
+        <strong>Calculation:</strong><br>
+        z = (${x} - ${mu}) / ${sigma}<br>
+        z = ${z.toFixed(3)}<br><br>
+        This means x is <strong>${Math.abs(z).toFixed(3)}</strong> standard deviations
+        ${z >= 0 ? "above" : "below"} the mean.
+      `;
+
+      drawNormalCurve(x, mu, sigma, z);
+    }
+
+    xSlider.addEventListener("input", update);
+    muSlider.addEventListener("input", update);
+    sigmaSlider.addEventListener("input", update);
+
+    // Redraw automatically when system dark/light mode changes
+    window.matchMedia("(prefers-color-scheme: dark)")
+      .addEventListener("change", update);
+
+    update();
+  </script>
+</body>
+</html>
